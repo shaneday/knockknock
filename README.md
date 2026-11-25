@@ -81,6 +81,27 @@ To use another port, copy `systemd/knockknock.socket` into
 `/etc/systemd/system/`, change `ListenDatagram`, and reload systemd. Update the
 UFW listener rule separately: installation only adds the default UDP/9999 rule.
 
+## SSH client automatic knocking
+
+Put this in the client's `~/.ssh/config` (mode `600`) and replace the hostname
+and secret placeholders:
+
+```sshconfig
+Match originalhost my-server exec "printf '%%s' 'REPLACE_WITH_SECRET' | nc -4 -u -w 1 %h 9999"
+Host my-server
+    HostName 1.2.3.4
+    AddressFamily inet # ensure IPv4 if HostName is a DNS name with IPv6
+```
+
+Now `ssh my-server` sends the secret as a single IPv4 UDP packet before
+connecting over IPv4. `%%s` becomes `printf`'s `%s` after SSH expands config
+tokens. `%h` is the SSH destination.
+
+If `my-server` is itself the target name (no different `HostName`), you can use
+`Match host my-server exec "printf '%%s' 'REPLACE_WITH_SECRET' | nc -4 -u -w 1
+%h 9999"` instead. With a `HostName` alias, use `originalhost` as above: `host`
+matches the substituted destination, not the name typed.
+
 ## Uninstall
 
 Use the same path overrides you used for installation:
