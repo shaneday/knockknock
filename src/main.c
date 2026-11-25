@@ -156,7 +156,7 @@ static int peer_to_ip(const struct sockaddr_storage *peer, char ip[INET6_ADDRSTR
 }
 
 // Run a firewall command without a shell; missing optional backends stay quiet.
-static int run_firewall(const char *path, char *const argv[])
+static int run_firewall(const char *const paths[], char *const argv[])
 {
     pid_t pid = fork();
     if (pid < 0)
@@ -170,7 +170,11 @@ static int run_firewall(const char *path, char *const argv[])
         if (null_fd > STDERR_FILENO)
             (void)close(null_fd);
         char *const envp[] = { NULL };
-        execve(path, argv, envp);
+        for (size_t i = 0; paths[i] != NULL; i++) {
+            execve(paths[i], argv, envp);
+            if (errno != ENOENT)
+                break;
+        }
         _exit(127);
     }
 
@@ -193,11 +197,13 @@ static void allow_ssh_for_peer(char *ip)
         strftime(comment, sizeof(comment), "knockknock %Y%m%d", &utc) != 0) {
         char *const argv[] = { "ufw", "allow", "from", ip, "to", "any", "port", port,
                                "proto", "tcp", "comment", comment, NULL };
-        ufw_status = run_firewall("/usr/sbin/ufw", argv);
+        const char *const paths[] = { "/usr/sbin/ufw", NULL };
+        ufw_status = run_firewall(paths, argv);
     }
 
     char *const ipset_argv[] = { "ipset", "-exist", "add", "knockknock_ssh", ip, NULL };
-    int ipset_status = run_firewall("/usr/sbin/ipset", ipset_argv);
+    const char *const ipset_paths[] = { "/sbin/ipset", "/usr/sbin/ipset", "/usr/bin/ipset", NULL };
+    int ipset_status = run_firewall(ipset_paths, ipset_argv);
     if (ufw_status == 0)
         (void)fprintf(stderr, "knockknock: ufw allowed ssh from %s\n", ip);
     if (ipset_status == 0)

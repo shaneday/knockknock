@@ -146,6 +146,10 @@ int main(void)
     assert(unlink(SECRET_PATH) == 0);
     char buffer[513];
     assert(load_secret(buffer, sizeof(buffer)) == -1);
-    puts("secret tests passed");
+
+    const char *const paths[] = { "/nonexistent-ipset", "/usr/bin/true", NULL };
+    char *const argv[] = { "true", NULL };
+    assert(run_firewall(paths, argv) == 0);
+    puts("secret and command tests passed");
     return 0;
 }
