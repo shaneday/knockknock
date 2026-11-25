@@ -39,6 +39,8 @@ SSH there separately.
 Install and start the socket:
 
 ```sh
+git clone https://github.com/shaneday/knockknock
+cd knockknock
 sudo make install
 ```
 
