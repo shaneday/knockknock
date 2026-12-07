@@ -89,15 +89,18 @@ Put this in the client's `~/.ssh/config` (mode `600`) and replace the hostname
 and secret placeholders:
 
 ```sshconfig
-Match originalhost my-server exec "printf '%%s' 'REPLACE_WITH_SECRET' | nc -4 -u -w 1 %h 9999"
 Host my-server
     HostName 1.2.3.4
     AddressFamily inet # ensure IPv4 if HostName is a DNS name with IPv6
+
+Match originalhost my-server exec "printf '%%s' 'REPLACE_WITH_SECRET' | nc -4 -u -w 1 %h 9999"
 ```
 
 Now `ssh my-server` sends the secret as a single IPv4 UDP packet before
 connecting over IPv4. `%%s` becomes `printf`'s `%s` after SSH expands config
-tokens. `%h` is the SSH destination.
+tokens. `%h` is the SSH destination. Keep the `Match` rule after the `HostName`
+setting: the command runs as SSH reads the config, so placing it first makes
+`%h` expand to the alias instead of the destination.
 
 If `my-server` is itself the target name (no different `HostName`), you can use
 `Match host my-server exec "printf '%%s' 'REPLACE_WITH_SECRET' | nc -4 -u -w 1
