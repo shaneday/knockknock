@@ -22,7 +22,7 @@ journalctl -u ssh.service -u sshd.service --since '30 days ago' --no-pager -o ca
 awk '
     FILENAME == ARGV[1] {
         if ($1 == "Accepted" && $3 == "for" && $5 == "from" && $7 == "port" &&
-            $4 ~ /^[[:alnum:]_.@-]+$/ && $6 ~ /^[0-9a-fA-F:.]+$/ && !seen[$6, $4]++)
+            $4 ~ /^[a-zA-Z0-9_.@-]+$/ && $6 ~ /^[0-9a-fA-F:.]+$/ && !seen[$6, $4]++)
             users[$6] = users[$6] (users[$6] ? "," : "") $4
         next
     }
