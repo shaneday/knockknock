@@ -145,10 +145,11 @@ Copy the script to `/usr/local/sbin/`, then add to root's crontab
 sudo bash knockknock-list.sh
 ```
 
-This report prints one line per dated knock-created TCP allow rule: `YYYYMMDD IP
-username1,username2` (or `-` when none). Usernames are distinct accounts
-observed from that IP in the last 30 days of the `ssh.service`/`sshd.service`
-journal.
+With active UFW, this report prints one line per dated knock-created TCP allow
+rule: `YYYYMMDD IP username1,username2`. Otherwise it lists the
+`knockknock_ssh` ipset as `- IP username1,username2` (no knock date). The final
+field is `-` if no successful SSH login from that IP was seen in the last 30
+days of the `ssh.service`/`sshd.service` journal.
 
 ## FireHOL (optional, prefer ufw)
 

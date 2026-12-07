@@ -4,10 +4,18 @@ export LC_ALL=C
 
 work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
-ufw status > "$work/rules"
-if ! grep -qx 'Status: active' "$work/rules"; then
-    echo 'UFW is inactive or its status could not be read.' >&2
-    exit 1
+if ufw status > "$work/rules" 2>/dev/null && grep -qx 'Status: active' "$work/rules"; then
+    : > "$work/ipset"
+else
+    if grep -qx 'Status: active' "$work/rules"; then
+        echo 'UFW status could not be read.' >&2
+        exit 1
+    fi
+    : > "$work/rules"
+    if ! ipset save knockknock_ssh > "$work/ipset" 2>/dev/null; then
+        echo 'Neither active UFW nor knockknock_ssh ipset could be read.' >&2
+        exit 1
+    fi
 fi
 journalctl -u ssh.service -u sshd.service --since '30 days ago' --no-pager -o cat > "$work/logins"
 
@@ -18,7 +26,7 @@ awk '
             users[$6] = users[$6] (users[$6] ? "," : "") $4
         next
     }
-    {
+    FILENAME == ARGV[2] {
         if (NF < 6 || $(NF-2) != "#" || $(NF-1) != "knockknock" || length($NF) != 8 ||
             $NF !~ /^[0-9]+$/ || $1 !~ /^[0-9]+(\/tcp)?$/)
             next
@@ -28,5 +36,9 @@ awk '
         if (action == "ALLOW" && (direction == "IN" || direction == ip) &&
             ip ~ /^[0-9a-fA-F:.]+$/)
             print $NF, ip, (users[ip] ? users[ip] : "-")
+        next
     }
-' "$work/logins" "$work/rules" | sort -r
+    $1 == "add" && $2 == "knockknock_ssh" && $3 ~ /^[0-9.]+$/ {
+        print "-", $3, (users[$3] ? users[$3] : "-")
+    }
+' "$work/logins" "$work/rules" "$work/ipset" | sort -r
