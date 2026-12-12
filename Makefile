@@ -9,6 +9,7 @@ PREFIX ?= /usr/local
 BINDIR ?= $(PREFIX)/bin
 SYSTEMD_UNIT_DIR ?= $(PREFIX)/lib/systemd/system
 DESTDIR ?=
+KNOCKPORT ?= 9999
 # Test override only; the handler still reads /etc/knockknock.secret.
 SECRET_FILE ?= /etc/knockknock.secret
 
@@ -29,17 +30,20 @@ build:
 	mkdir -p $@
 
 install: $(TARGET)
+	@printf '%s\n' "$(KNOCKPORT)" | grep -Eq '^[1-9][0-9]{0,4}$$' && [ "$(KNOCKPORT)" -le 65535 ] || \
+		{ echo 'KNOCKPORT must be an integer from 1 to 65535.' >&2; exit 1; }
 	install -d "$(DESTDIR)$(BINDIR)" "$(DESTDIR)$(SYSTEMD_UNIT_DIR)"
 	install -m 0755 $(TARGET) "$(DESTDIR)$(BINDIR)/knockknock"
-	install -m 0644 systemd/knockknock.socket "$(DESTDIR)$(SYSTEMD_UNIT_DIR)/"
+	sed 's|^ListenDatagram=.*|ListenDatagram=0.0.0.0:$(KNOCKPORT)|' systemd/knockknock.socket > build/knockknock.socket
+	install -m 0644 build/knockknock.socket "$(DESTDIR)$(SYSTEMD_UNIT_DIR)/"
 	sed 's|^ExecStart=.*|ExecStart="$(BINDIR)/knockknock"|' systemd/knockknock.service > build/knockknock.service
 	install -m 0644 build/knockknock.service "$(DESTDIR)$(SYSTEMD_UNIT_DIR)/"
 	@[ -n "$(DESTDIR)" ] || [ -e "$(SECRET_FILE)" ] || \
 		{ bash -o pipefail -c 'umask 077; set -C; od -An -N32 -tx1 /dev/urandom | tr -d " \n" > "$(SECRET_FILE)"' && \
 		  echo "Created $(SECRET_FILE); keep the random secret or edit it before knocking."; }
 	@[ -n "$(DESTDIR)" ] || systemctl daemon-reload
-	@[ -n "$(DESTDIR)" ] || { ufw allow from 0.0.0.0/0 to any port 9999 proto udp comment 'knockknock UDP listener' >/dev/null 2>&1 ||: ; }
-	@[ -n "$(DESTDIR)" ] || systemctl enable --now knockknock.socket
+	@[ -n "$(DESTDIR)" ] || { ufw allow from 0.0.0.0/0 to any port $(KNOCKPORT) proto udp comment 'knockknock UDP listener' >/dev/null 2>&1 ||: ; }
+	@[ -n "$(DESTDIR)" ] || { systemctl enable knockknock.socket && systemctl restart knockknock.socket; }
 	@[ -n "$(DESTDIR)" ] || { type firehol >/dev/null 2>&1 && echo "FireHOL detected; see README.md for FireHOL setup." ||: ; }
 
 uninstall:

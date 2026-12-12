@@ -29,8 +29,9 @@ configuration.
 ## Install
 
 UFW must already be installed, configured, and enabled. Installation adds an
-IPv4 allow rule for UDP port 9999 with the comment `knockknock UDP listener`
-before starting the socket. Knockknock does not set up or enable the firewall.
+IPv4 allow rule for the selected UDP port (default `9999`) with the comment
+`knockknock UDP listener` before starting the socket. Knockknock does not set up
+or enable the firewall.
 
 Knocking and the resulting SSH access use IPv4; clients need IPv4 connectivity
 to the server. If the server also has IPv6, configure the firewall to protect
@@ -54,9 +55,9 @@ Installation defaults to `/usr/local`. Use `sudo make install PREFIX=/usr` for
 `/usr/bin` and `/usr/lib/systemd/system`; `BINDIR` and `SYSTEMD_UNIT_DIR` can also
 be overridden. The installed service uses the selected binary path. `DESTDIR`
 stages files for packaging without changing that path or managing the host's
-systemd units. Without `DESTDIR`, `make install` reloads systemd and enables and
-starts `knockknock.socket`. To supply your own secret, create
-`/etc/knockknock.secret` as root with mode `600` before installing.
+systemd units. Without `DESTDIR`, `make install` reloads systemd, enables and
+restarts `knockknock.socket` to apply the selected port. To supply your own
+secret, create `/etc/knockknock.secret` as root with mode `600` before installing.
 
 The daemon requires a root-owned file with no group/other permissions (`600` or `400`).
 
@@ -79,9 +80,22 @@ journalctl -u knockknock.service
 Replace `<your-secret>` with the actual secret, without a trailing newline; use
 `printf '%s'` or `echo -n`.
 
-To use another port, copy `systemd/knockknock.socket` into
-`/etc/systemd/system/`, change `ListenDatagram`, and reload systemd. Update the
-UFW listener rule separately: installation only adds the default UDP/9999 rule.
+### Picking a knock port
+
+Choose an unused UDP port in `1024–32767`, then install with:
+
+```sh
+sudo make install KNOCKPORT=19999
+```
+
+Ports below 1024 are privileged. Ports above 32767 are ephemeral, may be
+allocated for use by outgoing connections. Check for unassigned ports in
+`/etc/services`, or use the following snippet to extract a list. Also check for
+existing listeners with `sudo ss -lunp`.
+
+```sh
+awk '$2 ~ /^[0-9]+\/udp$/ {split($2,a,"/"); used[a[1]]=1} END {for(i=1024;i<=32767;i++) if(!(i in used)) print i}' /etc/services
+```
 
 ## SSH client automatic knocking
 
@@ -117,7 +131,7 @@ sudo make uninstall
 
 `make uninstall` disables and stops the socket, stops the service, removes the
 installed files, and reloads systemd. The secret and existing UFW rules are kept,
-including the UDP/9999 listener rule; remove that rule manually if it is no
+including the UDP listener rule; remove that rule manually if it is no
 longer needed.
 
 ## Removing old SSH rules
@@ -158,7 +172,7 @@ days of the `ssh.service`/`sshd.service` journal.
 
 Install `ipset` and add these lines to `/etc/firehol/firehol.conf`. Put the two
 `server` lines **inside the appropriate IPv4 `interface` block** (not at top
-level); use your actual SSH TCP port if it is not 22:
+level); replace `9999` with your `KNOCKPORT` and `22` with your SSH TCP port:
 
 ```sh
 ipv4 ipset create knockknock_ssh hash:ip

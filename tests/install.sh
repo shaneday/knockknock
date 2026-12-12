@@ -14,8 +14,8 @@ fail()
 
 run_case()
 {
-    local name=$1 bindir=$2 unitdir=$3
-    shift 3
+    local name=$1 bindir=$2 unitdir=$3 port=$4
+    shift 4
     local stage="$TEST_DIR/$name"
     local binary="$stage$bindir/knockknock"
     local service="$stage$unitdir/knockknock.service"
@@ -38,7 +38,8 @@ run_case()
     if grep -Fq -- "$stage" "$service"; then
         fail "$name: DESTDIR leaked into service"
     fi
-    cmp systemd/knockknock.socket "$socket" || fail "$name: socket changed"
+    sed "s/0.0.0.0:9999/0.0.0.0:$port/" systemd/knockknock.socket > "$TEST_DIR/expected-socket"
+    cmp "$TEST_DIR/expected-socket" "$socket" || fail "$name: wrong socket port"
 
     printf 'keep neighbor\n' > "$stage$bindir/neighbor"
     printf 'keep neighbor\n' > "$stage$unitdir/neighbor"
@@ -55,12 +56,25 @@ run_case()
     printf 'PASS: %s install/uninstall\n' "$name"
 }
 
-run_case default /usr/local/bin /usr/local/lib/systemd/system
-run_case usr /usr/bin /usr/lib/systemd/system PREFIX=/usr
-run_case overrides /opt/knock/bin /opt/knock/units \
+run_case default /usr/local/bin /usr/local/lib/systemd/system 9999
+run_case usr /usr/bin /usr/lib/systemd/system 9999 PREFIX=/usr
+run_case overrides /opt/knock/bin /opt/knock/units 9999 \
     PREFIX=/usr BINDIR=/opt/knock/bin SYSTEMD_UNIT_DIR=/opt/knock/units
-run_case spaces '/opt/knock tools/bin' /opt/knock/units \
+run_case spaces '/opt/knock tools/bin' /opt/knock/units 9999 \
     'BINDIR=/opt/knock tools/bin' SYSTEMD_UNIT_DIR=/opt/knock/units
+run_case custom-port /usr/local/bin /usr/local/lib/systemd/system 19999 KNOCKPORT=19999
+KNOCKPORT=1024 run_case environment-port /usr/local/bin /usr/local/lib/systemd/system 1024
+run_case maximum-port /usr/local/bin /usr/local/lib/systemd/system 65535 KNOCKPORT=65535
+
+for port in '' 0 65536 -1 abc '19999/udp' 08899 99999999999999999999; do
+    if make install "DESTDIR=$TEST_DIR/invalid" "KNOCKPORT=$port" > "$TEST_DIR/invalid.out" 2>&1; then
+        fail "invalid port accepted: $port"
+    fi
+    grep -Fq 'KNOCKPORT must be an integer from 1 to 65535.' "$TEST_DIR/invalid.out" ||
+        fail "missing invalid-port diagnostic: $port"
+    [[ ! -e "$TEST_DIR/invalid" ]] || fail 'invalid port installed files'
+done
+printf 'PASS: invalid ports rejected before installation\n'
 
 # Test live unit management with a mock; never call the host's systemctl.
 cat > "$TEST_DIR/systemctl" <<'EOF'
@@ -78,20 +92,22 @@ PATH="$TEST_DIR:$PATH" SYSTEMCTL_LOG="$log" make install \
 [[ -n $(find "$secret" -prune -perm 0600 -print) ]] || fail 'generated secret is not mode 0600'
 grep -Fq "Created $secret" "$TEST_DIR/install.out" || fail 'missing secret reminder'
 printf '%s\n' 'daemon-reload' 'allow from 0.0.0.0/0 to any port 9999 proto udp comment knockknock UDP listener' \
-    'enable --now knockknock.socket' > "$TEST_DIR/expected"
+    'enable knockknock.socket' 'restart knockknock.socket' > "$TEST_DIR/expected"
 cmp "$TEST_DIR/expected" "$log" || fail 'install did not reload and enable the socket'
 cp "$secret" "$TEST_DIR/original-secret"
-PATH="$TEST_DIR:$PATH" SYSTEMCTL_LOG="$log" make install \
+PATH="$TEST_DIR:$PATH" SYSTEMCTL_LOG="$log" KNOCKPORT=19999 make install \
     "BINDIR=$live/bin" "SYSTEMD_UNIT_DIR=$live/units" "SECRET_FILE=$secret" > "$TEST_DIR/install.out"
 cmp "$secret" "$TEST_DIR/original-secret" || fail 'install replaced the existing secret'
 ! grep -Fq "Created $secret" "$TEST_DIR/install.out" || fail 'install reported replacing the secret'
-printf '%s\n' 'daemon-reload' 'allow from 0.0.0.0/0 to any port 9999 proto udp comment knockknock UDP listener' \
-    'enable --now knockknock.socket' >> "$TEST_DIR/expected"
-cmp "$TEST_DIR/expected" "$log" || fail 'reinstall did not reload and enable the socket'
+printf '%s\n' 'daemon-reload' 'allow from 0.0.0.0/0 to any port 19999 proto udp comment knockknock UDP listener' \
+    'enable knockknock.socket' 'restart knockknock.socket' >> "$TEST_DIR/expected"
+cmp "$TEST_DIR/expected" "$log" || fail 'reinstall did not reload and restart the socket'
+grep -qx 'ListenDatagram=0.0.0.0:19999' "$live/units/knockknock.socket" ||
+    fail 'reinstall did not change the socket port'
 printf '#!/bin/sh\nexit 1\n' > "$TEST_DIR/ufw"
 PATH="$TEST_DIR:$PATH" SYSTEMCTL_LOG="$log" make install \
     "BINDIR=$live/bin" "SYSTEMD_UNIT_DIR=$live/units" "SECRET_FILE=$secret" > "$TEST_DIR/install.out"
-printf '%s\n' 'daemon-reload' 'enable --now knockknock.socket' >> "$TEST_DIR/expected"
+printf '%s\n' 'daemon-reload' 'enable knockknock.socket' 'restart knockknock.socket' >> "$TEST_DIR/expected"
 cmp "$TEST_DIR/expected" "$log" || fail 'UFW failure prevented socket installation'
 PATH="$TEST_DIR:$PATH" SYSTEMCTL_LOG="$log" make uninstall \
     "BINDIR=$live/bin" "SYSTEMD_UNIT_DIR=$live/units" "SECRET_FILE=$secret"
